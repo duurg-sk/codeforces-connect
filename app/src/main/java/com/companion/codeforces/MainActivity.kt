@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
-import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -13,20 +12,21 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import org.json.JSONObject
+import org.json.JSONTokener
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var statementWeb: WebView
+    private lateinit var cfWeb: WebView
     private var pendingCode = ""
     private var pendingLanguage = "Python 3"
-    private var pendingContest = 0
-    private var pendingIndex = "A"
+    private var pendingAction = ""
+    private var submissionFormInjected = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // Keep the app below the status bar and above the navigation bar.
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         window.statusBarColor = Color.rgb(9, 13, 24)
         window.navigationBarColor = Color.rgb(9, 13, 24)
@@ -35,114 +35,197 @@ class MainActivity : Activity() {
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
 
-        web = WebView(this)
-        statementWeb = WebView(this)
-        statementWeb.settings.javaScriptEnabled = true
-        statementWeb.settings.domStorageEnabled = true
+        fun configuredWebView(): WebView {
+            return WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = true
+                settings.allowContentAccess = true
+                webChromeClient = WebChromeClient()
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            }
+        }
+
+        web = configuredWebView()
+        statementWeb = configuredWebView()
+        cfWeb = configuredWebView()
+        web.addJavascriptInterface(Bridge(), "Android")
+
         statementWeb.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url?.contains("codeforces.com/contest/") == true) {
                     view?.evaluateJavascript("(function(){var e=document.querySelector('.problem-statement');return e?e.innerHTML:''})()") { value ->
-                        val decoded = try { org.json.JSONTokener(value).nextValue() as? String ?: "" } catch (_: Exception) { "" }
-                        val safe = org.json.JSONObject.quote(decoded)
-                        web.evaluateJavascript("window.onStatementLoaded && window.onStatementLoaded($safe, ${if (decoded.isBlank()) "'Could not extract the statement. Check your connection or open the official page.'" else "null"})", null)
+                        val decoded = try { JSONTokener(value).nextValue() as? String ?: "" } catch (_: Exception) { "" }
+                        val safe = JSONObject.quote(decoded)
+                        val error = if (decoded.isBlank()) JSONObject.quote("Could not load the statement. Check your connection.") else "null"
+                        web.evaluateJavascript("window.onStatementLoaded && window.onStatementLoaded($safe, $error)", null)
                     }
                 }
             }
         }
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = true
-        web.settings.allowContentAccess = true
-        cookies.setAcceptThirdPartyCookies(web, true)
-        web.webChromeClient = WebChromeClient()
-        web.addJavascriptInterface(Bridge(), "Android")
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                // Keep Codeforces authentication and its redirects inside this same WebView
-                // so its session cookies remain available to the submission form.
-                val host = request?.url?.host ?: return false
-                return if (host == "codeforces.com" || host.endsWith(".codeforces.com")) {
-                    false
-                } else {
-                    false
-                }
-            }
 
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 cookies.flush()
                 if (url?.startsWith("https://codeforces.com") == true ||
                     url?.startsWith("https://www.codeforces.com") == true) {
-                    val lang = pendingLanguage.replace("'", "\\'")
-                    val code = pendingCode.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
-                    val onSubmit = url.contains("/submit")
-                    val script = """
+                    view?.evaluateJavascript("""
                         (function(){
                           if (!document.getElementById('cc-return')) {
-                            const b=document.createElement('button'); b.id='cc-return'; b.textContent='← Return to Companion';
+                            const b=document.createElement('button'); b.id='cc-return'; b.textContent='← Return to Codeforces Connect';
                             b.style='position:fixed;bottom:16px;right:12px;z-index:999999;background:#326de0;color:white;border:0;border-radius:24px;padding:12px 16px;font:bold 14px sans-serif;box-shadow:0 4px 18px #0008';
                             b.onclick=function(){Android.goHome()}; document.body.appendChild(b);
                           }
-                          ${if (onSubmit) """
-                          const code = `$code`;
-                          const selects = [...document.querySelectorAll('select')];
-                          const wanted = '${lang.lowercase()}';
-                          const hints = wanted.includes('python') ? ['python 3','python'] : wanted.includes('c++20') ? ['gnu g++20','gnu c++20','c++20'] : wanted.includes('c++17') ? ['gnu g++17','gnu c++17','c++17'] : wanted.includes('java') ? ['java 21','java'] : wanted.includes('javascript') ? ['node.js','javascript'] : wanted.includes('c#') ? ['c#','csharp'] : wanted.includes('go') ? ['go'] : wanted.includes('rust') ? ['rust'] : [];
-                          const sel = selects.find(s => [...s.options].some(o => hints.some(h=>o.text.toLowerCase().includes(h))));
-                          if(sel){ const opt=[...sel.options].find(o=>hints.some(h=>o.text.toLowerCase().includes(h))); if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('change',{bubbles:true}));} }
-                          const area=document.querySelector('textarea[name="source"]')||document.querySelector('textarea');
-                          if(area){area.value=code;area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new Event('change',{bubbles:true}));}
-                          const n=document.createElement('div');n.style='position:sticky;top:0;z-index:99998;background:#172554;color:white;padding:12px;font:14px sans-serif;border-radius:8px;margin:8px';
-                          n.textContent='Companion prefilled your code. Review the problem, language and source, then press Submit on Codeforces.';document.body.prepend(n);
-                          """ else ""}
                         })();
-                    """.trimIndent()
-                    view?.evaluateJavascript(script, null)
+                    """.trimIndent(), null)
+                }
+            }
+        }
+
+        cfWeb.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                cookies.flush()
+                when (pendingAction) {
+                    "submit" -> {
+                        if (!submissionFormInjected && url?.contains("/submit") == true) {
+                            submissionFormInjected = true
+                            injectAndSubmit()
+                        } else if (submissionFormInjected) {
+                            inspectSubmissionResponse()
+                        }
+                    }
+                    "source" -> extractSubmissionSource()
                 }
             }
         }
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.rgb(9, 13, 24))
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val top = insets.systemWindowInsetTop
-            val bottom = insets.systemWindowInsetBottom
-            v.setPadding(0, top, 0, bottom)
-            insets
-        }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        root.addView(statementWeb, FrameLayout.LayoutParams(1, 1))
+        root.addView(cfWeb, FrameLayout.LayoutParams(1, 1))
+        statementWeb.visibility = android.view.View.INVISIBLE
+        cfWeb.visibility = android.view.View.INVISIBLE
         setContentView(root)
-        root.requestApplyInsets()
         web.loadUrl("file:///android_asset/index.html")
+    }
+
+    private fun injectAndSubmit() {
+        val code = JSONObject.quote(pendingCode)
+        val language = JSONObject.quote(pendingLanguage)
+        val script = """
+            (function(){
+              const code=$code, language=$language;
+              const form=document.querySelector('#submitForm') || document.querySelector('form');
+              const select=document.querySelector('select[name="programTypeId"]');
+              const area=document.querySelector('textarea[name="source"]') || document.querySelector('textarea');
+              if(!form || !select || !area) return JSON.stringify({ok:false,message:'Could not find the Codeforces submission form. Please sign in again and retry.'});
+              const l=language.toLowerCase();
+              const hints=l.includes('python')?['python 3','python']:l.includes('c++20')?['gnu g++20','gnu c++20','c++20']:l.includes('c++17')?['gnu g++17','gnu c++17','c++17']:l.includes('java')?['java']:l.includes('javascript')?['node.js','javascript']:l.includes('c#')?['c#','csharp']:l.includes('go')?['go']:l.includes('rust')?['rust']:[];
+              const option=[...select.options].find(o=>hints.some(h=>o.text.toLowerCase().includes(h)));
+              if(!option) return JSON.stringify({ok:false,message:'This language is not available in the Codeforces submission form.'});
+              select.value=option.value; select.dispatchEvent(new Event('change',{bubbles:true}));
+              area.value=code; area.dispatchEvent(new Event('input',{bubbles:true})); area.dispatchEvent(new Event('change',{bubbles:true}));
+              const submit=form.querySelector('input[type="submit"],button[type="submit"],input.submit') || [...form.querySelectorAll('input,button')].find(x=>(x.value||x.textContent||'').toLowerCase().includes('submit'));
+              if(!submit) return JSON.stringify({ok:false,message:'Could not find the Submit button on Codeforces.'});
+              submit.click();
+              return JSON.stringify({ok:true,message:'Codeforces received the submission request.'});
+            })();
+        """.trimIndent()
+        cfWeb.evaluateJavascript(script) { value ->
+            val result = try { JSONObject(JSONTokener(value).nextValue() as String) } catch (_: Exception) { JSONObject() }
+            if (!result.optBoolean("ok", false)) {
+                finishSubmission(result.optString("message", "Could not prepare the submission."), false, 0)
+            } else {
+                web.evaluateJavascript("window.onSubmissionResult && window.onSubmissionResult('Submission sent. Waiting for Codeforces confirmation…', true, 0)", null)
+            }
+        }
+    }
+
+    private fun inspectSubmissionResponse() {
+        cfWeb.evaluateJavascript("""
+            (function(){
+              const text=(document.body?.innerText||'').slice(0,5000);
+              const links=[...document.querySelectorAll('a[href]')].map(a=>a.href);
+              const match=links.join(' ').match(/\/submission\/(\d+)/);
+              const id=match?Number(match[1]):0;
+              const bad=/login|enter your handle|you are not authorized|csrf/i.test(text) && !/submitted/i.test(text);
+              const ok=!!id || /solution submitted|submission has been successfully|submitted successfully/i.test(text);
+              return JSON.stringify({text:text.slice(0,1200),id:id,ok:ok,bad:bad});
+            })();
+        """.trimIndent()) { value ->
+            val result = try { JSONObject(JSONTokener(value).nextValue() as String) } catch (_: Exception) { JSONObject() }
+            val id = result.optInt("id", 0)
+            val bad = result.optBoolean("bad", false)
+            val ok = result.optBoolean("ok", false) && !bad
+            val message = when {
+                bad -> "Codeforces requires you to sign in again. Open Connect account → Log in, then retry."
+                ok -> "Your solution was submitted to Codeforces."
+                else -> "Codeforces responded, but confirmation was unclear. Check the Submissions tab after refreshing."
+            }
+            finishSubmission(message, ok, id)
+        }
+    }
+
+    private fun finishSubmission(message: String, success: Boolean, submissionId: Int) {
+        pendingAction = ""
+        submissionFormInjected = false
+        web.evaluateJavascript("window.onSubmissionResult && window.onSubmissionResult(${JSONObject.quote(message)}, $success, $submissionId)", null)
+    }
+
+    private fun extractSubmissionSource() {
+        cfWeb.evaluateJavascript("""
+            (function(){
+              const node=document.querySelector('#program-source-text') || document.querySelector('.program-source') || document.querySelector('pre');
+              const text=(document.body?.innerText||'');
+              if(!node) return JSON.stringify({ok:false,message:/login|enter your handle/i.test(text)?'Sign in to Codeforces inside the app to view this source.':'Could not locate the source code on this submission page.'});
+              return JSON.stringify({ok:true,code:node.innerText||node.textContent||''});
+            })();
+        """.trimIndent()) { value ->
+            val result = try { JSONObject(JSONTokener(value).nextValue() as String) } catch (_: Exception) { JSONObject() }
+            pendingAction = ""
+            val code = result.optString("code", "")
+            web.evaluateJavascript(
+                "window.onSourceLoaded && window.onSourceLoaded('Codeforces submission', ${JSONObject.quote(code)}, ${if (result.optBoolean("ok")) "null" else JSONObject.quote(result.optString("message", "Source unavailable"))})",
+                null
+            )
+        }
     }
 
     inner class Bridge {
         @JavascriptInterface fun loadProblemStatement(contestId: Int, index: String) {
             runOnUiThread { statementWeb.loadUrl("https://codeforces.com/contest/$contestId/problem/$index") }
         }
-        @JavascriptInterface fun openSubmission(contestId: Int, submissionId: Int) { runOnUiThread { web.loadUrl("https://codeforces.com/contest/$contestId/submission/$submissionId") } }
+        @JavascriptInterface fun loadSubmissionSource(contestId: Int, submissionId: Int) {
+            runOnUiThread {
+                pendingAction = "source"
+                cfWeb.loadUrl("https://codeforces.com/contest/$contestId/submission/$submissionId")
+            }
+        }
         @JavascriptInterface fun openProblem(url: String) { runOnUiThread { web.loadUrl(url) } }
         @JavascriptInterface fun openLogin() {
             runOnUiThread {
-                CookieManager.getInstance().setAcceptCookie(true)
+                cookiesFlush()
                 web.loadUrl("https://codeforces.com/enter")
             }
         }
         @JavascriptInterface fun prepareSubmission(contestId: Int, index: String, code: String, language: String) {
-            pendingContest = contestId
-            pendingIndex = index
-            pendingCode = code
-            pendingLanguage = language
             runOnUiThread {
-                CookieManager.getInstance().flush()
-                web.loadUrl("https://codeforces.com/contest/$contestId/submit")
+                pendingCode = code
+                pendingLanguage = language
+                pendingAction = "submit"
+                submissionFormInjected = false
+                cookiesFlush()
+                cfWeb.loadUrl("https://codeforces.com/contest/$contestId/submit")
             }
         }
         @JavascriptInterface fun goHome() {
             runOnUiThread {
-                CookieManager.getInstance().flush()
+                cookiesFlush()
                 web.loadUrl("file:///android_asset/index.html")
             }
         }
@@ -152,7 +235,14 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Deprecated in Java") override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
+    private fun cookiesFlush() { CookieManager.getInstance().flush() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (::web.isInitialized && web.url?.startsWith("https://codeforces.com") == true) {
+            web.loadUrl("file:///android_asset/index.html")
+        } else {
+            super.onBackPressed()
+        }
     }
 }
