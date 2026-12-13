@@ -1,0 +1,86 @@
+package com.companion.codeforces
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private var pendingCode = ""
+    private var pendingLanguage = "Python 3"
+    private var pendingContest = 0
+    private var pendingIndex = "A"
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        CookieManager.getInstance().setAcceptCookie(true)
+        web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.allowFileAccess = true
+        web.settings.allowContentAccess = true
+        web.webChromeClient = WebChromeClient()
+        web.addJavascriptInterface(Bridge(), "Android")
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url?.startsWith("https://codeforces.com") == true) {
+                    val lang = pendingLanguage.replace("'", "\\'")
+                    val code = pendingCode.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
+                    val onSubmit = url.contains("/submit")
+                    val script = """
+                        (function(){
+                          if (!document.getElementById('cc-return')) {
+                            const b=document.createElement('button'); b.id='cc-return'; b.textContent='← Return to Companion';
+                            b.style='position:fixed;bottom:16px;right:12px;z-index:999999;background:#326de0;color:white;border:0;border-radius:24px;padding:12px 16px;font:bold 14px sans-serif;box-shadow:0 4px 18px #0008';
+                            b.onclick=function(){Android.goHome()}; document.body.appendChild(b);
+                          }
+                          ${if (onSubmit) """
+                          const code = `$code`;
+                          const selects = [...document.querySelectorAll('select')];
+                          const wanted = '${lang.lowercase()}';
+                          const hints = wanted.includes('python') ? ['python 3','python'] : wanted.includes('c++20') ? ['gnu g++20','gnu c++20','c++20'] : wanted.includes('c++17') ? ['gnu g++17','gnu c++17','c++17'] : wanted.includes('java') ? ['java 21','java'] : wanted.includes('javascript') ? ['node.js','javascript'] : wanted.includes('c#') ? ['c#','csharp'] : wanted.includes('go') ? ['go'] : wanted.includes('rust') ? ['rust'] : [];
+                          const sel = selects.find(s => [...s.options].some(o => hints.some(h=>o.text.toLowerCase().includes(h))));
+                          if(sel){ const opt=[...sel.options].find(o=>hints.some(h=>o.text.toLowerCase().includes(h))); if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('change',{bubbles:true}));} }
+                          const area=document.querySelector('textarea[name="source"]')||document.querySelector('textarea');
+                          if(area){area.value=code;area.dispatchEvent(new Event('input',{bubbles:true}));area.dispatchEvent(new Event('change',{bubbles:true}));}
+                          const n=document.createElement('div');n.style='position:sticky;top:0;z-index:99998;background:#172554;color:white;padding:12px;font:14px sans-serif;border-radius:8px;margin:8px';
+                          n.textContent='Companion prefilled your code. Review the problem, language and source, then press Submit on Codeforces.';document.body.prepend(n);
+                          """ else ""}
+                        })();
+                    """.trimIndent()
+                    view?.evaluateJavascript(script, null)
+                }
+            }
+        }
+        setContentView(FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) })
+        web.loadUrl("file:///android_asset/index.html")
+    }
+
+    inner class Bridge {
+        @JavascriptInterface fun openProblem(url: String) { runOnUiThread { web.loadUrl(url) } }
+        @JavascriptInterface fun openLogin() { runOnUiThread { web.loadUrl("https://codeforces.com/enter") } }
+        @JavascriptInterface fun prepareSubmission(contestId: Int, index: String, code: String, language: String) {
+            pendingContest = contestId; pendingIndex = index; pendingCode = code; pendingLanguage = language
+            runOnUiThread { web.loadUrl("https://codeforces.com/contest/$contestId/submit") }
+        }
+        @JavascriptInterface fun goHome() { runOnUiThread { web.loadUrl("file:///android_asset/index.html") } }
+        @JavascriptInterface fun isLoggedIn(): Boolean {
+            val cookie = CookieManager.getInstance().getCookie("https://codeforces.com") ?: return false
+            return cookie.contains("JSESSIONID") || cookie.contains("39ce7").not()
+        }
+    }
+
+    @Deprecated("Deprecated in Java") override fun onBackPressed() {
+        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+}
