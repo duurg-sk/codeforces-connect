@@ -2,7 +2,10 @@ package com.companion.codeforces
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
+import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -21,19 +24,41 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CookieManager.getInstance().setAcceptCookie(true)
+
+        // Keep the app below the status bar and above the navigation bar.
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor = Color.rgb(9, 13, 24)
+        window.navigationBarColor = Color.rgb(9, 13, 24)
+        window.decorView.systemUiVisibility = 0
+
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = true
         web.settings.allowContentAccess = true
+        cookies.setAcceptThirdPartyCookies(web, true)
         web.webChromeClient = WebChromeClient()
         web.addJavascriptInterface(Bridge(), "Android")
         web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                // Keep Codeforces authentication and its redirects inside this same WebView
+                // so its session cookies remain available to the submission form.
+                val host = request?.url?.host ?: return false
+                return if (host == "codeforces.com" || host.endsWith(".codeforces.com")) {
+                    false
+                } else {
+                    false
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url?.startsWith("https://codeforces.com") == true) {
+                cookies.flush()
+                if (url?.startsWith("https://codeforces.com") == true ||
+                    url?.startsWith("https://www.codeforces.com") == true) {
                     val lang = pendingLanguage.replace("'", "\\'")
                     val code = pendingCode.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$")
                     val onSubmit = url.contains("/submit")
@@ -62,21 +87,48 @@ class MainActivity : Activity() {
                 }
             }
         }
-        setContentView(FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) })
+
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.rgb(9, 13, 24))
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val top = insets.systemWindowInsetTop
+            val bottom = insets.systemWindowInsetBottom
+            v.setPadding(0, top, 0, bottom)
+            insets
+        }
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        root.requestApplyInsets()
         web.loadUrl("file:///android_asset/index.html")
     }
 
     inner class Bridge {
         @JavascriptInterface fun openProblem(url: String) { runOnUiThread { web.loadUrl(url) } }
-        @JavascriptInterface fun openLogin() { runOnUiThread { web.loadUrl("https://codeforces.com/enter") } }
-        @JavascriptInterface fun prepareSubmission(contestId: Int, index: String, code: String, language: String) {
-            pendingContest = contestId; pendingIndex = index; pendingCode = code; pendingLanguage = language
-            runOnUiThread { web.loadUrl("https://codeforces.com/contest/$contestId/submit") }
+        @JavascriptInterface fun openLogin() {
+            runOnUiThread {
+                CookieManager.getInstance().setAcceptCookie(true)
+                web.loadUrl("https://codeforces.com/enter")
+            }
         }
-        @JavascriptInterface fun goHome() { runOnUiThread { web.loadUrl("file:///android_asset/index.html") } }
+        @JavascriptInterface fun prepareSubmission(contestId: Int, index: String, code: String, language: String) {
+            pendingContest = contestId
+            pendingIndex = index
+            pendingCode = code
+            pendingLanguage = language
+            runOnUiThread {
+                CookieManager.getInstance().flush()
+                web.loadUrl("https://codeforces.com/contest/$contestId/submit")
+            }
+        }
+        @JavascriptInterface fun goHome() {
+            runOnUiThread {
+                CookieManager.getInstance().flush()
+                web.loadUrl("file:///android_asset/index.html")
+            }
+        }
         @JavascriptInterface fun isLoggedIn(): Boolean {
             val cookie = CookieManager.getInstance().getCookie("https://codeforces.com") ?: return false
-            return cookie.contains("JSESSIONID") || cookie.contains("39ce7").not()
+            return cookie.split(";").any { it.trim().startsWith("JSESSIONID=") }
         }
     }
 
