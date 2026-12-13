@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    private lateinit var statementWeb: WebView
     private var pendingCode = ""
     private var pendingLanguage = "Python 3"
     private var pendingContest = 0
@@ -35,6 +36,21 @@ class MainActivity : Activity() {
         cookies.setAcceptCookie(true)
 
         web = WebView(this)
+        statementWeb = WebView(this)
+        statementWeb.settings.javaScriptEnabled = true
+        statementWeb.settings.domStorageEnabled = true
+        statementWeb.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url?.contains("codeforces.com/contest/") == true) {
+                    view?.evaluateJavascript("(function(){var e=document.querySelector('.problem-statement');return e?e.innerHTML:''})()") { value ->
+                        val decoded = try { org.json.JSONTokener(value).nextValue() as? String ?: "" } catch (_: Exception) { "" }
+                        val safe = org.json.JSONObject.quote(decoded)
+                        web.evaluateJavascript("window.onStatementLoaded && window.onStatementLoaded($safe, ${if (decoded.isBlank()) "'Could not extract the statement. Check your connection or open the official page.'" else "null"})", null)
+                    }
+                }
+            }
+        }
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = true
@@ -103,6 +119,9 @@ class MainActivity : Activity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface fun loadProblemStatement(contestId: Int, index: String) {
+            runOnUiThread { statementWeb.loadUrl("https://codeforces.com/contest/$contestId/problem/$index") }
+        }
         @JavascriptInterface fun openProblem(url: String) { runOnUiThread { web.loadUrl(url) } }
         @JavascriptInterface fun openLogin() {
             runOnUiThread {
