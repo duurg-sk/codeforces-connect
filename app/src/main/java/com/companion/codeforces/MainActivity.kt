@@ -122,6 +122,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun loadProblemStatement(contestId: Int, index: String) {
             runOnUiThread { statementWeb.loadUrl("https://codeforces.com/contest/$contestId/problem/$index") }
         }
+        @JavascriptInterface fun openSubmission(contestId: Int, submissionId: Int) { runOnUiThread { web.loadUrl("https://codeforces.com/contest/$contestId/submission/$submissionId") } }
         @JavascriptInterface fun openProblem(url: String) { runOnUiThread { web.loadUrl(url) } }
         @JavascriptInterface fun openLogin() {
             runOnUiThread {
