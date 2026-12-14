@@ -7,7 +7,7 @@ function solutionKey(){return selected?`cf_solution_${key(selected)}_${$('langua
 function saveSolution(){if(!selected)return;localStorage.setItem(solutionKey(),$('code').value);$('saveStatus').textContent='Saved automatically · '+new Date().toLocaleTimeString()}
 function setPane(which){activePane=which;$('statementPane').classList.toggle('pane-hidden',which!=='statement');$('editorPane').classList.toggle('pane-hidden',which!=='editor');$('showStatement').classList.toggle('active',which==='statement');$('showEditor').classList.toggle('active',which==='editor')}
 let sampleCases=[], sampleRun=null;
-function normalizedOutput(value){return String(value??'').replace(/\\r\\n/g,'\\n').trim();}
+function normalizedOutput(value){return String(value??'').replace(/\r\n/g,'\n').trim();}
 window.onStatementLoaded=function(markup,error){
  $('statementContent').innerHTML=error?'<div class="empty">'+esc(error)+'</div>':markup;
  sampleCases=[...$('statementContent').querySelectorAll('.sample-test')].map((node)=>({
