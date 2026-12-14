@@ -169,6 +169,14 @@ class MainActivity : Activity() {
                 finishSubmission(result.optString("message", "Could not prepare the submission."), false, 0)
             } else {
                 web.evaluateJavascript("window.onSubmissionResult && window.onSubmissionResult('Submission sent. Waiting for Codeforces confirmation…', true, 0)", null)
+                // Some Codeforces responses do not trigger a WebView page-finished callback
+                // (for example, when validation or an intermediate response keeps the same URL).
+                // Always inspect the resulting document after a short delay as a fallback.
+                cfWeb.postDelayed({
+                    if (pendingAction == "submit" && submissionFormInjected) {
+                        inspectSubmissionResponse()
+                    }
+                }, 3000)
             }
         }
     }
