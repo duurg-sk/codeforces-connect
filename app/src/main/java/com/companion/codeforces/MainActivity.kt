@@ -154,7 +154,7 @@ class MainActivity : Activity() {
                 if(l.includes('java')) return /java/.test(t);
                 if(l.includes('javascript')) return /node\.js|javascript/.test(t);
                 if(l.includes('c#')) return /c#|csharp/.test(t);
-                if(l.includes('go')) return /go\s*\(/.test(t) || /^go\\b/.test(t);
+                if(l.includes('go')) return /go\s*\(/.test(t) || /^go\b/.test(t);
                 if(l.includes('rust')) return /rust/.test(t);
                 return false;
               });
@@ -168,7 +168,7 @@ class MainActivity : Activity() {
               const controls=[...form.querySelectorAll('input[type="submit"],button[type="submit"],input.submit,button.submit,button,input[type="button"]')];
               const submit=controls.find(x=>{
                 const label=[x.value,x.textContent,x.getAttribute('aria-label'),x.title].filter(Boolean).join(' ').trim().toLowerCase();
-                return /(^|\\s)submit(\\s|$)/.test(label);
+                return /(^|\s)submit(\s|$)/.test(label);
               });
               if(submit && !submit.disabled && typeof form.requestSubmit==='function') {
                 form.requestSubmit(submit);
