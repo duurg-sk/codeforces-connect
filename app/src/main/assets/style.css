@@ -6,3 +6,5 @@
 
 /* Phone-safe source viewer: keep the entire dialog inside the visible viewport. */
 .source-dialog{width:calc(100vw - 20px);max-width:900px;max-height:calc(100dvh - 24px);min-height:0;padding:16px;overflow:hidden}.source-dialog h2{padding-right:30px;overflow-wrap:anywhere}.source-code{width:100%;max-width:100%;max-height:calc(100dvh - 155px);min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overscroll-behavior:contain}.modal{padding:10px;overflow:auto;align-items:center}.logo-img{width:42px;height:42px;object-fit:contain;border-radius:10px;background:#0b1725;padding:5px}
+
+.header-actions{display:flex;align-items:center;gap:7px}.header-actions .outline{padding:9px 10px;font-size:12px}.success-text{color:var(--green)}@media(max-width:390px){.header-actions{gap:5px}.header-actions .outline{padding:8px 7px;font-size:11px}.brand small{display:none}}
