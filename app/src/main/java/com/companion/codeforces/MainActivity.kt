@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var cfWeb: WebView
     private var pendingCode = ""
     private var pendingLanguage = "Python 3"
+    private var pendingProblemIndex = ""
     private var pendingAction = ""
     private var submissionFormInjected = false
 
@@ -128,22 +129,39 @@ class MainActivity : Activity() {
         val language = JSONObject.quote(pendingLanguage)
         val script = """
             (function(){
-              const code=$code, language=$language;
+              const code=$code, language=$language, problemIndex=${JSONObject.quote(pendingProblemIndex)};
               const forms=[...document.forms];
-              const form=forms.find(f=>f.querySelector('select[name="programTypeId"]') || f.querySelector('textarea[name="source"]')) || document.querySelector('#submitForm') || forms[0];
-              const select=document.querySelector('select[name="programTypeId"]') || form?.querySelector('select');
-              const area=document.querySelector('textarea[name="source"]') || form?.querySelector('textarea') || document.querySelector('textarea');
+              const form=forms.find(f=>f.querySelector('select[name="programTypeId"]') && f.querySelector('textarea[name="source"]')) || document.querySelector('#submitForm') || forms.find(f=>f.querySelector('textarea[name="source"]'));
+              const select=form?.querySelector('select[name="programTypeId"]');
+              const problemSelect=form?.querySelector('select[name="submittedProblemCode"]');
+              const area=form?.querySelector('textarea[name="source"]');
               if(!form || !select || !area) {
                 const title=(document.querySelector('h1,h2')?.innerText||'').trim();
                 const body=(document.body?.innerText||'').slice(0,350);
                 return JSON.stringify({ok:false,message:'Could not load the Codeforces submission form. Page: '+title+'. '+body});
               }
+              if(!problemSelect) return JSON.stringify({ok:false,message:'Could not find the Codeforces problem selector. No submission was sent.'});
+              const problemOption=[...problemSelect.options].find(o=>String(o.value).toUpperCase()===problemIndex.toUpperCase() || (o.textContent||'').trim().toUpperCase().startsWith(problemIndex.toUpperCase()+' ') || (o.textContent||'').trim().toUpperCase()===problemIndex.toUpperCase());
+              if(!problemOption) return JSON.stringify({ok:false,message:'Could not select problem '+problemIndex+' in the Codeforces submission form. No submission was sent.'});
+              problemSelect.value=problemOption.value;
+              problemSelect.dispatchEvent(new Event('change',{bubbles:true}));
               const l=language.toLowerCase();
-              const hints=l.includes('python')?['python 3','python']:l.includes('c++20')?['gnu g++20','gnu c++20','c++20']:l.includes('c++17')?['gnu g++17','gnu c++17','c++17']:l.includes('java')?['java']:l.includes('javascript')?['node.js','javascript']:l.includes('c#')?['c#','csharp']:l.includes('go')?['go']:l.includes('rust')?['rust']:[];
-              const option=[...select.options].find(o=>hints.some(h=>(o.text||'').toLowerCase().includes(h)));
-              if(!option) return JSON.stringify({ok:false,message:'Codeforces does not currently list '+language+' as a submission language. Check the language selector.'});
+              const option=[...select.options].find(o=>{
+                const t=(o.textContent||'').toLowerCase().replace(/\\s+/g,' ').trim();
+                if(l.startsWith('python')) return /python\\s*3/.test(t);
+                if(l.includes('c++20')) return /g\\+\\+\\s*20|c\\+\\+\\s*20/.test(t);
+                if(l.includes('c++17')) return /g\\+\\+\\s*17|c\\+\\+\\s*17/.test(t);
+                if(l.includes('java')) return /java/.test(t);
+                if(l.includes('javascript')) return /node\\.js|javascript/.test(t);
+                if(l.includes('c#')) return /c#|csharp/.test(t);
+                if(l.includes('go')) return /go\\s*\\(/.test(t) || /^go\\b/.test(t);
+                if(l.includes('rust')) return /rust/.test(t);
+                return false;
+              });
+              if(!option) return JSON.stringify({ok:false,message:'Codeforces does not list a matching '+language+' option. No submission was sent.'});
               select.value=option.value;
               select.dispatchEvent(new Event('change',{bubbles:true}));
+              if(select.value!==option.value) return JSON.stringify({ok:false,message:'Could not set the selected Codeforces language. No submission was sent.'});
               area.value=code;
               area.dispatchEvent(new Event('input',{bubbles:true}));
               area.dispatchEvent(new Event('change',{bubbles:true}));
@@ -392,6 +410,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 pendingCode = code
                 pendingLanguage = language
+                pendingProblemIndex = index
                 pendingAction = "submit"
                 submissionFormInjected = false
                 cookiesFlush()
