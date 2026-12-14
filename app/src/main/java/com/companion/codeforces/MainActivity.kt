@@ -129,20 +129,38 @@ class MainActivity : Activity() {
         val script = """
             (function(){
               const code=$code, language=$language;
-              const form=document.querySelector('#submitForm') || document.querySelector('form');
-              const select=document.querySelector('select[name="programTypeId"]');
-              const area=document.querySelector('textarea[name="source"]') || document.querySelector('textarea');
-              if(!form || !select || !area) return JSON.stringify({ok:false,message:'Could not find the Codeforces submission form. Please sign in again and retry.'});
+              const forms=[...document.forms];
+              const form=forms.find(f=>f.querySelector('select[name="programTypeId"]') || f.querySelector('textarea[name="source"]')) || document.querySelector('#submitForm') || forms[0];
+              const select=document.querySelector('select[name="programTypeId"]') || form?.querySelector('select');
+              const area=document.querySelector('textarea[name="source"]') || form?.querySelector('textarea') || document.querySelector('textarea');
+              if(!form || !select || !area) {
+                const title=(document.querySelector('h1,h2')?.innerText||'').trim();
+                const body=(document.body?.innerText||'').slice(0,350);
+                return JSON.stringify({ok:false,message:'Could not load the Codeforces submission form. Page: '+title+'. '+body});
+              }
               const l=language.toLowerCase();
               const hints=l.includes('python')?['python 3','python']:l.includes('c++20')?['gnu g++20','gnu c++20','c++20']:l.includes('c++17')?['gnu g++17','gnu c++17','c++17']:l.includes('java')?['java']:l.includes('javascript')?['node.js','javascript']:l.includes('c#')?['c#','csharp']:l.includes('go')?['go']:l.includes('rust')?['rust']:[];
-              const option=[...select.options].find(o=>hints.some(h=>o.text.toLowerCase().includes(h)));
-              if(!option) return JSON.stringify({ok:false,message:'This language is not available in the Codeforces submission form.'});
-              select.value=option.value; select.dispatchEvent(new Event('change',{bubbles:true}));
-              area.value=code; area.dispatchEvent(new Event('input',{bubbles:true})); area.dispatchEvent(new Event('change',{bubbles:true}));
-              const submit=form.querySelector('input[type="submit"],button[type="submit"],input.submit') || [...form.querySelectorAll('input,button')].find(x=>(x.value||x.textContent||'').toLowerCase().includes('submit'));
-              if(!submit) return JSON.stringify({ok:false,message:'Could not find the Submit button on Codeforces.'});
-              submit.click();
-              return JSON.stringify({ok:true,message:'Codeforces received the submission request.'});
+              const option=[...select.options].find(o=>hints.some(h=>(o.text||'').toLowerCase().includes(h)));
+              if(!option) return JSON.stringify({ok:false,message:'Codeforces does not currently list '+language+' as a submission language. Check the language selector.'});
+              select.value=option.value;
+              select.dispatchEvent(new Event('change',{bubbles:true}));
+              area.value=code;
+              area.dispatchEvent(new Event('input',{bubbles:true}));
+              area.dispatchEvent(new Event('change',{bubbles:true}));
+              const controls=[...document.querySelectorAll('input[type="submit"],button[type="submit"],input.submit,button.submit,button,input[type="button"]')];
+              const submit=controls.find(x=>{
+                const label=[x.value,x.textContent,x.getAttribute('aria-label'),x.title].filter(Boolean).join(' ').trim().toLowerCase();
+                return /(^|\\s)submit(\\s|$)/.test(label);
+              });
+              if(submit && !submit.disabled) {
+                submit.click();
+                return JSON.stringify({ok:true,message:'Submit button clicked.'});
+              }
+              if(typeof form.requestSubmit==='function') {
+                form.requestSubmit();
+                return JSON.stringify({ok:true,message:'Submission form submitted.'});
+              }
+              return JSON.stringify({ok:false,message:'The Codeforces form loaded, but its Submit control is disabled or unavailable. Check whether Codeforces requires login or verification.'});
             })();
         """.trimIndent()
         cfWeb.evaluateJavascript(script) { value ->
