@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -16,6 +19,10 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -198,12 +205,69 @@ class MainActivity : Activity() {
         }
     }
 
+    private val compilerKeyAlias = "codeforces_connect_compiler_key"
+    private val compilerPrefs by lazy { getSharedPreferences("compiler_api", MODE_PRIVATE) }
+
+    private fun encryptionKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(compilerKeyAlias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                compilerKeyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun readCompilerApiKey(): String? {
+        return try {
+            val stored = compilerPrefs.getString("encrypted_key", null) ?: return null
+            val parts = stored.split(":")
+            if (parts.size != 2) return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey(), javax.crypto.spec.GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8).takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
+    }
+
+    private fun storeCompilerApiKey(value: String): Boolean {
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey())
+            val encrypted = Base64.encodeToString(cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+            val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+            compilerPrefs.edit().putString("encrypted_key", "$iv:$encrypted").commit()
+        } catch (_: Exception) { false }
+    }
+
     inner class Bridge {
+        @JavascriptInterface fun hasCompilerApiKey(): Boolean = readCompilerApiKey() != null
+        @JavascriptInterface fun saveCompilerApiKey(value: String): Boolean {
+            val cleaned = value.trim()
+            return cleaned.isNotEmpty() && storeCompilerApiKey(cleaned)
+        }
+        @JavascriptInterface fun removeCompilerApiKey() {
+            compilerPrefs.edit().remove("encrypted_key").apply()
+        }
+
         @JavascriptInterface fun runCode(language: String, version: String, code: String, input: String) {
             Thread {
                 var output = ""
                 var connection: HttpURLConnection? = null
                 try {
+                    val apiKey = readCompilerApiKey()
+                    if (apiKey.isNullOrBlank()) {
+                        output = "Add your OnlineCompiler API key in API Settings first."
+                        runOnUiThread {
+                            web.evaluateJavascript("window.onCodeRunResult && window.onCodeRunResult(${JSONObject.quote(output)})", null)
+                        }
+                        return@Thread
+                    }
                     val fileName = when (language) {
                         "python" -> "main.py"
                         "cpp" -> "main.cpp"
@@ -222,13 +286,14 @@ class MainActivity : Activity() {
                         .put("args", org.json.JSONArray())
                         .put("compile_timeout", 15000)
                         .put("run_timeout", 8000)
-                    val conn = (URL("https://emkc.org/api/v2/piston/execute").openConnection() as HttpURLConnection).apply {
+                    val conn = (URL("https://api.onlinecompiler.io/api/v2/piston/execute").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 15000
                         readTimeout = 30000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json")
                         setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Authorization", apiKey)
                     }
                     connection = conn
                     conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -236,7 +301,12 @@ class MainActivity : Activity() {
                     val stream = if (status in 200..299) conn.inputStream else conn.errorStream
                     val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
                     if (status !in 200..299) {
-                        output = "Execution service error ($status): " + body.take(1200)
+                        val detail = try { JSONObject(body).optString("message", body) } catch (_: Exception) { body }
+                        output = when (status) {
+                            401, 403 -> "OnlineCompiler rejected the API key. Check API Settings and paste the REST API key from your dashboard.\n$detail"
+                            429 -> "OnlineCompiler rate limit reached. Wait a little and try again.\n$detail"
+                            else -> "OnlineCompiler error ($status): " + detail.take(1200)
+                        }
                     } else {
                         val response = JSONObject(body)
                         val compile = response.optJSONObject("compile")
