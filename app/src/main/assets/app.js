@@ -38,10 +38,10 @@ function renderPagination(total,pageCount){
 function renderProblems(){
  const q=$('search').value.toLowerCase().trim(),r=$('rating').value,t=$('tag').value,st=$('status').value,sort=$('sort').value;
  let list=problems.filter(p=>(!q||p.name.toLowerCase().includes(q)||key(p).toLowerCase().includes(q))&&(!r||String(p.rating)===r)&&(!t||(p.tags||[]).includes(t))&&(!st||(st==='solved'?solved.has(key(p)):st==='attempted'?attempted.has(key(p))&&!solved.has(key(p)):!solved.has(key(p))&&!attempted.has(key(p)))));
- if(sort==='rating-down')list.sort((a,b)=>(b.rating??-1)-(a.rating??-1)||compareCodeforcesOrder(a,b));
+ if(sort==='rating-down')list.sort((a,b)=>(b.rating??-1)-(a.rating??-1)||((a.solvedCount||0)-(b.solvedCount||0))||compareCodeforcesOrder(a,b));
  else if(sort==='name')list.sort((a,b)=>a.name.localeCompare(b.name));
  else if(sort==='solves')list.sort((a,b)=>(b.solvedCount||0)-(a.solvedCount||0)||compareCodeforcesOrder(a,b));
- else if(sort==='rating-up')list.sort((a,b)=>(a.rating??Infinity)-(b.rating??Infinity)||compareCodeforcesOrder(a,b));
+ else if(sort==='rating-up')list.sort((a,b)=>(a.rating??Infinity)-(b.rating??Infinity)||((b.solvedCount||0)-(a.solvedCount||0))||compareCodeforcesOrder(a,b));
  else list.sort(compareCodeforcesOrder);
  $('totalCount').textContent=problems.length.toLocaleString();const pageCount=Math.max(1,Math.ceil(list.length/PAGE_SIZE));currentPage=Math.min(currentPage,pageCount);
  const pageItems=list.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE);
