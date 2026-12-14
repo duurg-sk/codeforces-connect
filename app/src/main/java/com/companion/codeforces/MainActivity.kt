@@ -162,6 +162,9 @@ class MainActivity : Activity() {
               select.value=option.value;
               select.dispatchEvent(new Event('change',{bubbles:true}));
               if(select.value!==option.value) return JSON.stringify({ok:false,message:'Could not set the selected Codeforces language. No submission was sent.'});
+              const editorHost=form.querySelector('.CodeMirror');
+              const codeEditor=editorHost && editorHost.CodeMirror;
+              if(codeEditor && typeof codeEditor.setValue==='function') codeEditor.setValue(code);
               area.value=code;
               area.dispatchEvent(new Event('input',{bubbles:true}));
               area.dispatchEvent(new Event('change',{bubbles:true}));
