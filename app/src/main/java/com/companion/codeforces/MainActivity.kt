@@ -101,7 +101,10 @@ class MainActivity : Activity() {
                 cookies.flush()
                 when (pendingAction) {
                     "submit" -> {
-                        if (!submissionFormInjected && url?.contains("/submit") == true) {
+                        val pageUrl = url.orEmpty()
+                        if (pageUrl.contains("/enter") || pageUrl.contains("/login")) {
+                            finishSubmission("Codeforces redirected to its login page. Your signed-in session was not available in the submission WebView. Open Connect account → Log in, then retry.", false, 0)
+                        } else if (!submissionFormInjected && pageUrl.contains("/submit")) {
                             submissionFormInjected = true
                             injectAndSubmit()
                         } else if (submissionFormInjected) {
@@ -421,6 +424,36 @@ class MainActivity : Activity() {
                 submissionFormInjected = false
                 cookiesFlush()
                 cfWeb.loadUrl("https://codeforces.com/contest/$contestId/submit")
+                // Never leave the UI stuck on the initial "Sending…" message if the
+                // WebView is blocked by a login redirect, challenge, or failed navigation.
+                cfWeb.postDelayed({
+                    if (pendingAction == "submit") {
+                        cfWeb.evaluateJavascript("""
+                            (function(){
+                              return JSON.stringify({
+                                url: location.href,
+                                title: document.title || '',
+                                text: (document.body?.innerText || '').slice(0, 1800),
+                                ready: document.readyState
+                              });
+                            })();
+                        """.trimIndent()) { raw ->
+                            if (pendingAction == "submit") {
+                                val state = try { JSONObject(JSONTokener(raw).nextValue() as String) } catch (_: Exception) { JSONObject() }
+                                val url = state.optString("url", "")
+                                val text = state.optString("text", "").replace("\\s+".toRegex(), " ").take(500)
+                                val title = state.optString("title", "Unknown page")
+                                val detail = if (url.contains("/enter") || url.contains("/login") ||
+                                    text.contains("login", true) && !text.contains("logout", true)) {
+                                    "Codeforces login is not available in the submission session. Log in again through Connect account."
+                                } else {
+                                    "Codeforces did not finish the submission flow in time. Page: $title ($url). Response: $text"
+                                }
+                                finishSubmission(detail, false, 0)
+                            }
+                        }
+                    }
+                }, 20000)
             }
         }
         @JavascriptInterface fun goHome() {
