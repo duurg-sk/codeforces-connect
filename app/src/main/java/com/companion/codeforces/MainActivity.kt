@@ -135,16 +135,31 @@ class MainActivity : Activity() {
               const code=$code, language=$language, problemIndex=${JSONObject.quote(pendingProblemIndex)};
               const forms=[...document.forms];
               const form=forms.find(f=>f.querySelector('select[name="programTypeId"]') && f.querySelector('textarea[name="source"]')) || document.querySelector('#submitForm') || forms.find(f=>f.querySelector('textarea[name="source"]'));
-              const select=form?.querySelector('select[name="programTypeId"]');
-              const problemSelect=form?.querySelector('select[name="submittedProblemCode"]');
-              const area=form?.querySelector('textarea[name="source"]');
+              const select=form?.querySelector('select[name="programTypeId"]') || document.querySelector('select[name="programTypeId"]');
+              // Codeforces' standard submit form names this field submittedProblemIndex.
+              // Keep the older alias as a fallback for alternate contest pages.
+              const problemSelect=form?.querySelector('select[name="submittedProblemIndex"],select[name="submittedProblemCode"]')
+                || document.querySelector('select[name="submittedProblemIndex"],select[name="submittedProblemCode"]')
+                || [...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>{
+                  const v=(o.value||'').trim().toUpperCase();
+                  return v===problemIndex.toUpperCase() || new RegExp('^'+problemIndex.toUpperCase()+'(?:\\\\s|$)').test((o.textContent||'').trim().toUpperCase());
+                }));
+              const area=form?.querySelector('textarea[name="source"]') || document.querySelector('textarea[name="source"]');
               if(!form || !select || !area) {
                 const title=(document.querySelector('h1,h2')?.innerText||'').trim();
                 const body=(document.body?.innerText||'').slice(0,350);
                 return JSON.stringify({ok:false,message:'Could not load the Codeforces submission form. Page: '+title+'. '+body});
               }
               if(!problemSelect) return JSON.stringify({ok:false,message:'Could not find the Codeforces problem selector. No submission was sent.'});
-              const problemOption=[...problemSelect.options].find(o=>String(o.value).toUpperCase()===problemIndex.toUpperCase() || (o.textContent||'').trim().toUpperCase().startsWith(problemIndex.toUpperCase()+' ') || (o.textContent||'').trim().toUpperCase()===problemIndex.toUpperCase());
+              const problemOption=[...problemSelect.options].find(o=>{
+                const value=String(o.value||'').trim().toUpperCase();
+                const label=(o.textContent||'').replace(/\\s+/g,' ').trim().toUpperCase();
+                return value===problemIndex.toUpperCase() ||
+                  value.endsWith('/'+problemIndex.toUpperCase()) ||
+                  label===problemIndex.toUpperCase() ||
+                  label.startsWith(problemIndex.toUpperCase()+' -') ||
+                  label.startsWith(problemIndex.toUpperCase()+' ');
+              });
               if(!problemOption) return JSON.stringify({ok:false,message:'Could not select problem '+problemIndex+' in the Codeforces submission form. No submission was sent.'});
               problemSelect.value=problemOption.value;
               problemSelect.dispatchEvent(new Event('change',{bubbles:true}));
