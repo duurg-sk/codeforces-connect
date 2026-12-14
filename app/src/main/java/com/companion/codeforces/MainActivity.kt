@@ -222,7 +222,7 @@ class MainActivity : Activity() {
                         .put("args", org.json.JSONArray())
                         .put("compile_timeout", 15000)
                         .put("run_timeout", 8000)
-                    connection = (URL("https://emkc.org/api/v2/piston/execute").openConnection() as HttpURLConnection).apply {
+                    val conn = (URL("https://emkc.org/api/v2/piston/execute").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 15000
                         readTimeout = 30000
@@ -230,9 +230,10 @@ class MainActivity : Activity() {
                         setRequestProperty("Content-Type", "application/json")
                         setRequestProperty("Accept", "application/json")
                     }
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val status = connection.responseCode
-                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    connection = conn
+                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = conn.responseCode
+                    val stream = if (status in 200..299) conn.inputStream else conn.errorStream
                     val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
                     if (status !in 200..299) {
                         output = "Execution service error ($status): " + body.take(1200)
