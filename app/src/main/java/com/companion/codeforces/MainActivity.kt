@@ -153,12 +153,13 @@ class MainActivity : Activity() {
                 return /(^|\\s)submit(\\s|$)/.test(label);
               });
               if(submit && !submit.disabled) {
-                submit.click();
-                return JSON.stringify({ok:true,message:'Submit button clicked.'});
+                if(typeof form.requestSubmit==='function') form.requestSubmit(submit);
+                else submit.click();
+                return JSON.stringify({ok:true,message:'Submission form dispatched.'});
               }
               if(typeof form.requestSubmit==='function') {
                 form.requestSubmit();
-                return JSON.stringify({ok:true,message:'Submission form submitted.'});
+                return JSON.stringify({ok:true,message:'Submission form dispatched.'});
               }
               return JSON.stringify({ok:false,message:'The Codeforces form loaded, but its Submit control is disabled or unavailable. Check whether Codeforces requires login or verification.'});
             })();
@@ -188,9 +189,13 @@ class MainActivity : Activity() {
               const links=[...document.querySelectorAll('a[href]')].map(a=>a.href);
               const match=links.join(' ').match(/\/submission\/(\d+)/);
               const id=match?Number(match[1]):0;
-              const bad=/login|enter your handle|you are not authorized|csrf/i.test(text) && !/submitted/i.test(text);
+              const url=location.href;
+              const title=(document.title||'').slice(0,160);
+              const stillForm=!!(document.querySelector('form#submitForm textarea[name="source"]') || document.querySelector('textarea[name="source"]'));
+              const login=/login|enter your handle|you are not authorized/i.test(text) && !/submitted/i.test(text);
+              const error=/error|invalid|csrf|too fast|not allowed|must be logged/i.test(text);
               const ok=!!id || /solution submitted|submission has been successfully|submitted successfully/i.test(text);
-              return JSON.stringify({text:text.slice(0,1200),id:id,ok:ok,bad:bad});
+              return JSON.stringify({text:text.slice(0,1400),id:id,ok:ok,bad:login,url:url,title:title,stillForm:stillForm,error:error});
             })();
         """.trimIndent()) { value ->
             val result = try { JSONObject(JSONTokener(value).nextValue() as String) } catch (_: Exception) { JSONObject() }
@@ -200,7 +205,13 @@ class MainActivity : Activity() {
             val message = when {
                 bad -> "Codeforces requires you to sign in again. Open Connect account → Log in, then retry."
                 ok -> "Your solution was submitted to Codeforces."
-                else -> "Codeforces responded, but confirmation was unclear. Check the Submissions tab after refreshing."
+                else -> {
+                    val details = result.optString("text", "").replace("\\s+".toRegex(), " ").take(650)
+                    val url = result.optString("url", "")
+                    val title = result.optString("title", "")
+                    val state = if (result.optBoolean("stillForm")) "The submission form is still open." else "The submission form has changed or redirected."
+                    "Submission NOT confirmed. $state Page: $title ($url). Codeforces says: $details"
+                }
             }
             finishSubmission(message, ok, id)
         }
