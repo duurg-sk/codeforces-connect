@@ -147,14 +147,14 @@ class MainActivity : Activity() {
               problemSelect.dispatchEvent(new Event('change',{bubbles:true}));
               const l=language.toLowerCase();
               const option=[...select.options].find(o=>{
-                const t=(o.textContent||'').toLowerCase().replace(/\\s+/g,' ').trim();
-                if(l.startsWith('python')) return /python\\s*3/.test(t);
-                if(l.includes('c++20')) return /g\\+\\+\\s*20|c\\+\\+\\s*20/.test(t);
-                if(l.includes('c++17')) return /g\\+\\+\\s*17|c\\+\\+\\s*17/.test(t);
+                const t=(o.textContent||'').toLowerCase().replace(/\s+/g,' ').trim();
+                if(l.startsWith('python')) return /python\s*3/.test(t);
+                if(l.includes('c++20')) return /g\+\+\s*20|c\+\+\s*20/.test(t);
+                if(l.includes('c++17')) return /g\+\+\s*17|c\+\+\s*17/.test(t);
                 if(l.includes('java')) return /java/.test(t);
-                if(l.includes('javascript')) return /node\\.js|javascript/.test(t);
+                if(l.includes('javascript')) return /node\.js|javascript/.test(t);
                 if(l.includes('c#')) return /c#|csharp/.test(t);
-                if(l.includes('go')) return /go\\s*\\(/.test(t) || /^go\\b/.test(t);
+                if(l.includes('go')) return /go\s*\(/.test(t) || /^go\\b/.test(t);
                 if(l.includes('rust')) return /rust/.test(t);
                 return false;
               });
@@ -170,13 +170,16 @@ class MainActivity : Activity() {
                 const label=[x.value,x.textContent,x.getAttribute('aria-label'),x.title].filter(Boolean).join(' ').trim().toLowerCase();
                 return /(^|\\s)submit(\\s|$)/.test(label);
               });
-              if(submit && !submit.disabled) {
-                if(typeof form.requestSubmit==='function') form.requestSubmit(submit);
-                else submit.click();
+              if(submit && !submit.disabled && typeof form.requestSubmit==='function') {
+                form.requestSubmit(submit);
                 return JSON.stringify({ok:true,message:'Submission form dispatched.'});
               }
               if(typeof form.requestSubmit==='function') {
                 form.requestSubmit();
+                return JSON.stringify({ok:true,message:'Submission form dispatched.'});
+              }
+              if(typeof form.submit==='function') {
+                form.submit();
                 return JSON.stringify({ok:true,message:'Submission form dispatched.'});
               }
               return JSON.stringify({ok:false,message:'The Codeforces form loaded, but its Submit control is disabled or unavailable. Check whether Codeforces requires login or verification.'});
