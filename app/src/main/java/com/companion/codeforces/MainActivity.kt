@@ -165,7 +165,7 @@ class MainActivity : Activity() {
               area.value=code;
               area.dispatchEvent(new Event('input',{bubbles:true}));
               area.dispatchEvent(new Event('change',{bubbles:true}));
-              const controls=[...document.querySelectorAll('input[type="submit"],button[type="submit"],input.submit,button.submit,button,input[type="button"]')];
+              const controls=[...form.querySelectorAll('input[type="submit"],button[type="submit"],input.submit,button.submit,button,input[type="button"]')];
               const submit=controls.find(x=>{
                 const label=[x.value,x.textContent,x.getAttribute('aria-label'),x.title].filter(Boolean).join(' ').trim().toLowerCase();
                 return /(^|\\s)submit(\\s|$)/.test(label);
@@ -190,7 +190,7 @@ class MainActivity : Activity() {
             if (!result.optBoolean("ok", false)) {
                 finishSubmission(result.optString("message", "Could not prepare the submission."), false, 0)
             } else {
-                web.evaluateJavascript("window.onSubmissionResult && window.onSubmissionResult('Submission sent. Waiting for Codeforces confirmation…', true, 0)", null)
+                web.evaluateJavascript("window.onSubmissionResult && window.onSubmissionResult('Submission request sent. Waiting for Codeforces confirmation…', false, 0)", null)
                 // Some Codeforces responses do not trigger a WebView page-finished callback
                 // (for example, when validation or an intermediate response keeps the same URL).
                 // Always inspect the resulting document after a short delay as a fallback.
