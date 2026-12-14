@@ -14,6 +14,8 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -197,6 +199,71 @@ class MainActivity : Activity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface fun runCode(language: String, version: String, code: String, input: String) {
+            Thread {
+                var output = ""
+                var connection: HttpURLConnection? = null
+                try {
+                    val fileName = when (language) {
+                        "python" -> "main.py"
+                        "cpp" -> "main.cpp"
+                        "java" -> "Main.java"
+                        "javascript" -> "main.js"
+                        "csharp" -> "Main.cs"
+                        "go" -> "main.go"
+                        "rust" -> "main.rs"
+                        else -> "main.txt"
+                    }
+                    val payload = JSONObject()
+                        .put("language", language)
+                        .put("version", version)
+                        .put("files", org.json.JSONArray().put(JSONObject().put("name", fileName).put("content", code)))
+                        .put("stdin", input)
+                        .put("args", org.json.JSONArray())
+                        .put("compile_timeout", 15000)
+                        .put("run_timeout", 8000)
+                    connection = (URL("https://emkc.org/api/v2/piston/execute").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                    if (status !in 200..299) {
+                        output = "Execution service error ($status): " + body.take(1200)
+                    } else {
+                        val response = JSONObject(body)
+                        val compile = response.optJSONObject("compile")
+                        val run = response.optJSONObject("run")
+                        output = buildString {
+                            val compileText = compile?.optString("output").orEmpty()
+                            val stdout = run?.optString("stdout").orEmpty()
+                            val stderr = run?.optString("stderr").orEmpty()
+                            val message = response.optString("message").orEmpty()
+                            if (compileText.isNotBlank()) append(compileText)
+                            if (stdout.isNotBlank()) append(stdout)
+                            if (stderr.isNotBlank()) { if (isNotEmpty()) append("\\n"); append(stderr) }
+                            if (message.isNotBlank()) { if (isNotEmpty()) append("\\n"); append(message) }
+                            if (isEmpty()) append("(No output)")
+                        }
+                    }
+                } catch (e: Exception) {
+                    output = "Could not run code: " + (e.message ?: "Network or execution error")
+                } finally {
+                    connection?.disconnect()
+                }
+                val safeOutput = JSONObject.quote(output)
+                runOnUiThread {
+                    web.evaluateJavascript("window.onCodeRunResult && window.onCodeRunResult($safeOutput)", null)
+                }
+            }.start()
+        }
+
         @JavascriptInterface fun loadProblemStatement(contestId: Int, index: String) {
             runOnUiThread { statementWeb.loadUrl("https://codeforces.com/contest/$contestId/problem/$index") }
         }
